@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head></head>
+<body>
+  <div th:replace="~{layout :: layout('記事一覧', ~{::content})}">
+    <content th:fragment="content">
+      <h1>記事一覧</h1>
+      <ul th:if="${not #lists.isEmpty(articles)}">
+        <li th:each="article : ${articles}">
+          <a th:href="@{/articles/{id}(id=${article.id})}" th:text="${article.title}">記事タイトル</a>
+        </li>
+      </ul>
+      <p th:if="${#lists.isEmpty(articles)}">記事なし</p>
+    </content>
+  </div>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org" th:fragment="layout(title, content)">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title th:text="${title} + ' | Articles'">記事一覧 | Articles</title>
+  <style>
+    body { font-family: sans-serif; margin: 0; color: #222; }
+    header { background: #6db33f; padding: 12px 24px; }
+    header a { color: #fff; font-weight: bold; text-decoration: none; }
+    main { max-width: 720px; margin: 24px auto; padding: 0 16px; }
+    footer { text-align: center; color: #888; padding: 24px; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 16px; }
+  </style>
+</head>
+<body>
+  <header><a th:href="@{/articles}">Articles</a></header>
+  <main>
+    <div th:replace="${content}">コンテンツ</div>
+  </main>
+  <footer>springboot-wsl</footer>
+</body>
+</html>
