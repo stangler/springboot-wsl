@@ -1,18 +1,27 @@
 package com.example.springbootwsl.controller;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.server.ResponseStatusException;
+
+import com.example.springbootwsl.form.ArticleForm;
+
+import jakarta.validation.Valid;
 
 @Controller
 public class ArticleController {
@@ -30,15 +39,21 @@ public class ArticleController {
     }
 
     @GetMapping("/articles/create")
-    @ResponseBody
-    public String create() {
-        return "記事作成フォーム";
+    public String create(Model model) {
+        model.addAttribute("articleForm", new ArticleForm());
+        return "articles/create";
     }
 
     @PostMapping("/articles")
-    @ResponseBody
-    public String store() {
-        return "記事を保存しました";
+    public Object store(
+            @Valid @ModelAttribute("articleForm") ArticleForm form,
+            BindingResult bindingResult) {
+        if (bindingResult.hasErrors()) {
+            return "articles/create";
+        }
+        return ResponseEntity.ok()
+            .contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
+            .body("記事を保存しました");
     }
 
     @GetMapping("/articles/{id}")

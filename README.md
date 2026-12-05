@@ -3,7 +3,7 @@
 Spring Boot 学び直し用のリポジトリです。WSL 上の環境構築手順と、学習ダッシュボードで進めた内容のメモをここに残します。あとから見直して復習するための記録です。
 
 - 学習の進め方：ダッシュボードのモジュール順に、1日1時間ペースを目安
-- 進捗サマリ：**3 / 14 モジュール完了**（フェーズ1 進行中）
+- 進捗サマリ：**4 / 14 モジュール完了**（フェーズ1 進行中）
 
 ---
 
@@ -506,3 +506,222 @@ server.error.include-message=always
 | 条件分岐 | `@if` | `if` | `{% if %}` | `th:if` |
 | ルートURL | `route()` | `article_path` | `{% url %}` | `@{/articles}` |
 | 404返却 | `abort(404)` | `head :not_found` | `raise Http404(...)` | `throw ResponseStatusException` |
+
+---
+
+### 4. バリデーションとフォーム — 2026-12-06 ✅ 完了
+
+**やったこと**
+
+- `pom.xml` に `spring-boot-starter-validation` を追加（Bean Validation / Hibernate Validator が使えるようになる）
+- `form/ArticleForm.java` を新規作成。`title` に `@NotBlank` + `@Size(max = 100)`、`body` に `@NotBlank` を付け、メッセージは `{article.title.required}` のようなキー参照にした
+- `messages.properties` / `messages_ja.properties` に日本語メッセージを定義
+- `application.properties` に `spring.messages.basename` / `spring.messages.encoding=UTF-8` / `spring.web.locale=ja` / `spring.web.locale-resolver=fixed` を追加
+- `ArticleController` の `create` で空の `ArticleForm` を Model に載せて `articles/create` を返すように変更。`store` は `@Valid @ModelAttribute("articleForm") ArticleForm form` + `BindingResult` で受け取り、エラーがあれば同じテンプレートを返す
+- `templates/articles/create.html` を作成。`th:object` / `th:field` / `th:errors` でフォームを組み、`th:field` が入力値を自動で保持する
+- 空送信・title 101文字（ASCII・日本語）・title 100文字ちょうど（ASCII・日本語）・正常値のパターンを curl で確認
+- `./mvnw test` が通ることを確認
+
+**他フレームワークとの違いメモ**
+
+- **バリデーションは「フォームクラスのフィールドにアノテーションを付ける」方式**。Laravel は FormRequest の `rules()` にルール名の配列を書き、Rails はモデルの `validates`、Django はフォームフィールドの定義に書く。Spring Boot（Bean Validation）は `@NotBlank` / `@Size(max = 100)` を**任意のクラス**のフィールドに付けられるので、フォーム専用クラスにも、エンティティにも、DTO にも同じアノテーションで検証を書ける
+- **FormRequest との違いで大きいのは「どこで検証が走るか」**。Laravel の FormRequest はコントローラの引数型で自動的に検証され、失敗すると MethodArgumentNotValidException 相当の流れでリダイレクトされる。Spring Boot では `@Valid` を**引数に明示**し、`BindingResult` を**隣に置く**ことで、検証結果をメソッド内で受け取れる。`BindingResult` を省略すると `MethodArgumentNotValidException` が投げられ、`@Valid` だけ書いて即 400 になる
+- **`BindingResult` は `@Valid` を付けた引数の直後**に置かなければならない。順番が違うと 500 になる
+- **`authorize()` に相当する仕組みは無い**。認可は Spring Security の `@PreAuthorize` などで別に行う。Bean Validation は「入力の形」だけを見る
+- **入力値の復元はフレームワークがやる**。`th:field="*{title}"` がバインド済みの値を `value` に入れるので、Laravel の `old()` のような明示的な呼び出しは不要（Rails のフォームビルダーに近い）
+- **エラーメッセージの日本語化は2通り**。`messages.properties` の既定値（日本語）をそのまま使うか、`messages_ja.properties` をロケール `ja` 用に置く。今回は両方置き、`spring.web.locale=ja` + `spring.web.locale-resolver=fixed` でロケールを固定した。Laravel の `lang/ja/validation.php`、Rails の `config/locales/ja.yml` に相当する
+- **`@Size` は文字数で数える**。Java の `String.length()` は UTF-16 のコード単位だが、全角日本語は1文字が1コード単位なので、日本語100文字はOK・101文字はNGになる。（絵文字などサロゲートペアは2と数える点に注意）
+
+**つまずいた点・注意点**
+
+- **`#fields` は `th:object` の付いた要素の内側でしか使えない**。エラー一覧をフォームの外に置きたくなるが、`th:if="${#fields.hasAnyErrors()}"` を `th:object` の無い要素に書くと `Could not bind form errors using expression "all"` で 500 になる。`th:object` を付けたラッパーで囲む
+- **`th:if` と `th:object` を同じ要素に書いても効かない**。`<div th:if="..." th:object="...">` ではエラーにならないが、内側の `#fields` が参照できない。`th:object` は常に評価されるラッパーに置き、`th:if` は内側に置く
+- **`#fields.errorCount()` は存在しない**。件数を出したいときは `${#fields.allErrors().size()}` を使う（`Fields` クラスにあるのは `allErrors()` / `hasAnyErrors()` など）
+- **`BindingResult` を引数に足すと、エラー時も 200 でビューを返せる**。`@Valid` だけの場合は 400 になる。テンプレートを返したいなら `BindingResult` 必須
+- **成功時に文字列を返すと、`@Controller` はそれをビュー名として解決しようとする**。`@ResponseBody` を付けるか、`ResponseEntity` を返す。今回は `ResponseEntity` で `text/plain;charset=UTF-8` を指定した（`@ResponseBody` + `String` だと UTF-8 指定が効きにくい）
+- **`spring.web.locale` は Spring Boot 4 系のプロパティ**。古い記事にある `spring.mvc.locale` / `spring.mvc.locale-resolver` は値を持たない
+- **テンプレートはビルド時に `target/classes` へコピーされる**。`spring-boot:run` の起動中に HTML を直しても反映されない。`./mvnw compile`（または再起動）が必要
+- `@Size(max = 100)` だけでは空文字を通すので、必須と最大長の両方を満たすには `@NotBlank` と併用する
+
+#### 手を動かす課題：投稿フォームに Bean Validation でバリデーションを入れ、エラー時に入力値を残す
+
+**1. 依存を追加（`pom.xml`）**
+
+```xml
+<dependency>
+	<groupId>org.springframework.boot</groupId>
+	<artifactId>spring-boot-starter-validation</artifactId>
+</dependency>
+```
+
+**2. フォームクラス（`src/main/java/com/example/springbootwsl/form/ArticleForm.java`）**
+
+```java
+package com.example.springbootwsl.form;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
+public class ArticleForm {
+
+    @NotBlank(message = "{article.title.required}")
+    @Size(max = 100, message = "{article.title.max}")
+    private String title;
+
+    @NotBlank(message = "{article.body.required}")
+    private String body;
+
+    public String getTitle() {
+        return title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public String getBody() {
+        return body;
+    }
+
+    public void setBody(String body) {
+        this.body = body;
+    }
+}
+```
+
+**3. メッセージ（`src/main/resources/messages_ja.properties`）**
+
+```properties
+article.title.required=タイトルは必須です
+article.title.max=タイトルは100文字以内で入力してください
+article.body.required=本文は必須です
+```
+
+`messages.properties` にも同じ内容を書いておくと、ロケールの解決に失敗しても日本語で表示される。
+
+**4. ロケール設定（`src/main/resources/application.properties` に追記）**
+
+```properties
+spring.messages.basename=messages
+spring.messages.encoding=UTF-8
+spring.web.locale=ja
+spring.web.locale-resolver=fixed
+```
+
+**5. コントローラ（`ArticleController.java` の該当部分）**
+
+```java
+@GetMapping("/articles/create")
+public String create(Model model) {
+    model.addAttribute("articleForm", new ArticleForm());
+    return "articles/create";
+}
+
+@PostMapping("/articles")
+public Object store(
+        @Valid @ModelAttribute("articleForm") ArticleForm form,
+        BindingResult bindingResult) {
+    if (bindingResult.hasErrors()) {
+        return "articles/create";
+    }
+    return ResponseEntity.ok()
+        .contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
+        .body("記事を保存しました");
+}
+```
+
+import に追加するもの：
+
+```java
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.ModelAttribute;
+
+import com.example.springbootwsl.form.ArticleForm;
+
+import jakarta.validation.Valid;
+```
+
+**6. 投稿フォーム（`src/main/resources/templates/articles/create.html`）**
+
+```html
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head></head>
+<body>
+  <div th:replace="~{layout :: layout('記事作成', ~{::content})}">
+    <content th:fragment="content">
+      <h1>記事作成</h1>
+
+      <div th:object="${articleForm}">
+        <div th:if="${#fields.hasAnyErrors()}" class="alert-error">
+          <p th:text="|入力内容に ${#fields.allErrors().size()} 件のエラーがあります。|">入力内容に 2 件のエラーがあります。</p>
+          <ul>
+            <li th:each="err : ${#fields.allErrors()}" th:text="${err}">エラーメッセージ</li>
+          </ul>
+        </div>
+      </div>
+
+      <form method="post" th:action="@{/articles}" th:object="${articleForm}">
+        <div class="field">
+          <label for="title">タイトル</label>
+          <input type="text" id="title" th:field="*{title}" th:classappend="${#fields.hasErrors('title')} ? 'is-invalid'">
+          <p class="error-message" th:errors="*{title}">タイトルは必須です</p>
+        </div>
+
+        <div class="field">
+          <label for="body">本文</label>
+          <textarea id="body" rows="6" th:field="*{body}" th:classappend="${#fields.hasErrors('body')} ? 'is-invalid'"></textarea>
+          <p class="error-message" th:errors="*{body}">本文は必須です</p>
+        </div>
+
+        <button type="submit">保存する</button>
+      </form>
+
+      <p><a th:href="@{/articles}">一覧へ戻る</a></p>
+    </content>
+  </div>
+</body>
+</html>
+```
+
+**7. レイアウトにスタイルを追記（`layout.html` の `<style>` 内）**
+
+```css
+.field { margin-bottom: 16px; }
+.field label { display: block; font-weight: bold; margin-bottom: 4px; }
+.field input[type="text"], .field textarea { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #ccc; border-radius: 4px; font: inherit; }
+.is-invalid { border-color: #d32f2f; }
+.error-message { color: #d32f2f; font-size: 0.9rem; margin: 4px 0 0; }
+.alert-error { border: 1px solid #d32f2f; background: #fdecea; color: #d32f2f; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; }
+.alert-error ul { margin: 8px 0 0; padding-left: 20px; }
+```
+
+**8. 動作確認**
+
+```bash
+./mvnw spring-boot:run
+```
+
+- `http://localhost:8080/articles/create` → フォームが表示される
+- 空のまま送信 → 「タイトルは必須です」「本文は必須です」（2件）
+- タイトルに101文字（日本語）を入れて送信 → 「タイトルは100文字以内で入力してください」。入力した101文字と本文が残る
+- タイトル100文字ちょうど（日本語）→ 「記事を保存しました」
+- 正常な値 → 「記事を保存しました」
+
+#### Spring Boot と他フレームワークの対応表（バリデーション）
+
+| 項目 | Laravel | Rails | Django | Spring Boot |
+|------|---------|-------|--------|-------------|
+| 検証の記述場所 | FormRequest の `rules()` | モデルの `validates` | フォームクラスのフィールド定義 | フォームクラスのフィールドのアノテーション |
+| 必須 | `'required'` | `presence: true` | `CharField()` の既定 | `@NotBlank` |
+| 最大文字数 | `'max:100'` | `length: { maximum: 100 }` | `CharField(max_length=100)` | `@Size(max = 100)` |
+| 検証の呼び出し | 引数の型で自動 | `save` / `valid?` | `form.is_valid()` | 引数の `@Valid`（`BindingResult` で結果を受ける） |
+| 許可する属性の制限 | モデルの `$fillable` | Strong Parameters | フォームのフィールド | フォームクラスのフィールド |
+| 認可 | FormRequest の `authorize()` | Pundit / CanCanCan | デコレータ | Spring Security（`@PreAuthorize` など） |
+| 検証済みデータ | `$request->validated()` | `article_params` | `form.cleaned_data` | `form.getTitle()` など |
+| 検証失敗時の応答 | 302 リダイレクト | `render :new` | `render(..., status=422)` | `BindingResult.hasErrors()` で同じビューを返す |
+| 入力値の復元 | `old('title')` | `form_with` が自動 | `{{ form.title }}` が自動 | `th:field` が自動 |
+| エラーの表示 | `@error('title')` | `errors.full_messages_for` | `form.title.errors` | `th:errors="*{title}"` |
+| エラーメッセージの日本語化 | `lang/ja/validation.php` | `config/locales/ja.yml` | `LANGUAGE_CODE = 'ja'` | `messages_ja.properties` + `spring.web.locale` |
