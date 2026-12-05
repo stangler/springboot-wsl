@@ -17,12 +17,13 @@ Spring Boot 学び直し用のリポジトリです。WSL 上の環境構築手�
 
 - WSL2（Ubuntu）上で、mise を使って Java（Temurin 25）をインストール
 - Spring Initializr（curl）でプロジェクトを作成。依存関係は `web`、`thymeleaf`、`data-jpa`、`h2`
-- `./mvnw spring-boot:run` で開発サーバーを起動し、ウェルカムページの表示を確認
+- `./mvnw spring-boot:run` で開発サーバーを起動し、起動ログの `Started ...Application` を確認（ウェルカムページは無く、`/` は 404 の Whitelabel Error Page になる）
 - `CommandLineRunner` で User モデルを1件作成し、取得・削除まで行った
 
 **他フレームワークとの違いメモ**
 
 - バージョン管理は mise（`mise use java@temurin-25`）、ビルドは Maven Wrapper（`./mvnw`）
+- プロジェクト作成は Laravel が `composer create-project laravel/laravel <app_name>`、Rails が `rails new <app_name>`、Django が `django-admin startproject <project_name> .`、Spring Boot が Spring Initializr への `curl`（下記）。Spring Initializr は Web 上のジェネレーターで、`curl` で呼ぶと zip / tgz が返ってくる。`baseDir` を指定すると展開時にディレクトリが作られるため、事前の `mkdir` は不要
 - `./mvnw spring-boot:run` が Laravel の `php artisan serve` / Rails の `rails server` / Django の `python manage.py runserver` に相当する
 - Spring Boot は「アプリケーション起動時に実行する Runner」として `CommandLineRunner` を提供する。対話シェルではなく、コンポーネントとして実行する
 - JPA（`spring-boot-starter-data-jpa`）を使うと、インターフェースを継承しただけの `JpaRepository` で CRUD が使える
@@ -33,6 +34,23 @@ Spring Boot 学び直し用のリポジトリです。WSL 上の環境構築手�
 - `mise use java@temurin-25`（@区切り）が正しい書式
 - H2 データベースでは `user` は予約語なので、`@Table(name = "users")` が必要。`@Entity` だけだとテーブル名が `user` になり SQL エラーになる
 - `ddl-auto=create-drop` は起動時にテーブルを作成、終了時に削除する。開発中の学習に適している
+
+#### プロジェクトの作成（Spring Initializr）
+
+```bash
+curl https://start.spring.io/starter.tgz \
+  -d type=maven-project \
+  -d language=java \
+  -d javaVersion=25 \
+  -d groupId=com.example \
+  -d artifactId=springboot-wsl \
+  -d name=springboot-wsl \
+  -d packageName=com.example.springbootwsl \
+  -d dependencies=web,thymeleaf,data-jpa,h2 \
+  -d baseDir=springboot-wsl \
+  | tar -xzvf -
+cd springboot-wsl
+```
 
 #### 手を動かす課題：CommandLineRunner で User を1件作って取得する
 
@@ -157,7 +175,7 @@ spring.jpa.hibernate.ddl-auto=create-drop
 
 | 項目 | Laravel | Rails | Django | Spring Boot |
 |------|---------|-------|--------|-------------|
-| プロジェクト作成 | `composer create-project` | `rails new` | `django-admin startproject` | Spring Initializr (curl) |
+| プロジェクト作成 | `composer create-project laravel/laravel <app_name>` | `rails new <app_name>` | `django-admin startproject <project_name> .`（事前に `mkdir` / `cd`） | `curl https://start.spring.io/starter.tgz -d ... \| tar -xzvf -`（Spring Initializr） |
 | 開発サーバー | `php artisan serve` | `rails server` | `python manage.py runserver` | `./mvnw spring-boot:run` |
 | シェル / Runner | `php artisan tinker` | `rails console` | `python manage.py shell` | `CommandLineRunner` |
 | マイグレーション | `php artisan migrate` | `rails db:migrate` | `python manage.py migrate` | `ddl-auto=create-drop` |
@@ -183,7 +201,7 @@ spring.jpa.hibernate.ddl-auto=create-drop
 
 **つまずいた点・注意点**
 
-- アノテーシンを使う場合は import 文を忘れない。`@ResponseBody`、`@PostMapping`、`@PutMapping`、`@DeleteMapping` など
+- アノテーションを使う場合は import 文を忘れない。`@ResponseBody`、`@PostMapping`、`@PutMapping`、`@DeleteMapping` など
 - `@Controller` を使うとデフォルトでテンプレートを返す。文字列を直接返す場合は `@ResponseBody` が必要
 
 #### 手を動かす課題：記事CRUDのルートをアノテーションで定義する
@@ -294,6 +312,7 @@ public class ArticleController {
 - `th:replace` の構文は `~{テンプレート名 :: フラグメント名(パラメータ)}`
 - `th:utext` は信頼できる HTML にだけ使う。ユーザー入力を出すと XSS の原因になる
 - 404 は `ResponseStatusException(HttpStatus.NOT_FOUND, "...")` を throw する
+- 404 ページに `reason` のメッセージを表示するには、`application.properties` に `server.error.include-message=always` が必要（既定ではメッセージは出ない）
 
 #### 手を動かす課題：記事一覧・詳細画面を共通レイアウト付きで作る
 
@@ -378,30 +397,94 @@ public class ArticleController {
 </html>
 ```
 
-**5. コントローラ（`ArticleController.java`）**
+**5. コントローラ（`ArticleController.java`・全体）**
+
+モジュール2で作った 7 つのアクションはそのまま残し、`index` と `show` だけテンプレートを返すように差し替えます。
 
 ```java
-@GetMapping("/articles")
-public String index(Model model) {
-    model.addAttribute("articles", ARTICLES);
-    return "articles/index";
-}
+package com.example.springbootwsl.controller;
 
-@GetMapping("/articles/{id}")
-public String show(@PathVariable Integer id, Model model) {
-    Map<String, Object> article = ARTICLES.stream()
-        .filter(a -> a.get("id").equals(id))
-        .findFirst()
-        .orElse(null);
-    if (article == null) {
-        throw new ResponseStatusException(HttpStatus.NOT_FOUND, "記事が見つかりません");
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.server.ResponseStatusException;
+
+@Controller
+public class ArticleController {
+
+    private static final List<Map<String, Object>> ARTICLES = List.of(
+        Map.of("id", 1, "title", "Thymeleafテンプレートの基本", "body", "レイアウトの共通化は <b>th:fragment</b> と <b>th:replace</b> を使う"),
+        Map.of("id", 2, "title", "繰り返しと分岐", "body", "th:each と th:if で繰り返しと分岐"),
+        Map.of("id", 3, "title", "テキスト出力", "body", "th:text は自動エスケープ、th:utext はエスケープなし")
+    );
+
+    @GetMapping("/articles")
+    public String index(Model model) {
+        model.addAttribute("articles", ARTICLES);
+        return "articles/index";
     }
-    model.addAttribute("article", article);
-    return "articles/show";
+
+    @GetMapping("/articles/create")
+    @ResponseBody
+    public String create() {
+        return "記事作成フォーム";
+    }
+
+    @PostMapping("/articles")
+    @ResponseBody
+    public String store() {
+        return "記事を保存しました";
+    }
+
+    @GetMapping("/articles/{id}")
+    public String show(@PathVariable Integer id, Model model) {
+        Map<String, Object> article = ARTICLES.stream()
+            .filter(a -> a.get("id").equals(id))
+            .findFirst()
+            .orElse(null);
+        if (article == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "記事が見つかりません");
+        }
+        model.addAttribute("article", article);
+        return "articles/show";
+    }
+
+    @GetMapping("/articles/{id}/edit")
+    @ResponseBody
+    public String edit(@PathVariable Long id) {
+        return "記事編集フォーム: ID = " + id;
+    }
+
+    @PutMapping("/articles/{id}")
+    @ResponseBody
+    public String update(@PathVariable Long id) {
+        return "記事を更新しました: ID = " + id;
+    }
+
+    @DeleteMapping("/articles/{id}")
+    @ResponseBody
+    public String destroy(@PathVariable Long id) {
+        return "記事を削除しました: ID = " + id;
+    }
 }
 ```
 
-**6. ブラウザで動作確認**
+**6. 404 のメッセージ表示（`application.properties` に追記）**
+
+```properties
+server.error.include-message=always
+```
+
+**7. ブラウザで動作確認**
 
 ```bash
 ./mvnw spring-boot:run
@@ -420,6 +503,6 @@ public String show(@PathVariable Integer id, Model model) {
 | 出力（エスケープあり） | `{{ $x }}` | `<%= %>` | `{{ x }}` | `th:text` |
 | 出力（エスケープなし） | `{!! $x !!}` | `raw` | `{{ x\|safe }}` | `th:utext` |
 | 繰り返し | `@foreach` | `.each` | `{% for %}` | `th:each` |
-| 条分岐 | `@if` | `if` | `{% if %}` | `th:if` |
+| 条件分岐 | `@if` | `if` | `{% if %}` | `th:if` |
 | ルートURL | `route()` | `article_path` | `{% url %}` | `@{/articles}` |
 | 404返却 | `abort(404)` | `head :not_found` | `raise Http404(...)` | `throw ResponseStatusException` |
