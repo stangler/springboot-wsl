@@ -3,7 +3,7 @@
 Spring Boot 学び直し用のリポジトリです。WSL 上の環境構築手順と、学習ダッシュボードで進めた内容のメモをここに残します。あとから見直して復習するための記録です。
 
 - 学習の進め方：ダッシュボードのモジュール順に、1日1時間ペースを目安
-- 進捗サマリ：**4 / 14 モジュール完了**（フェーズ1 進行中）
+- 進捗サマリ：**5 / 14 モジュール完了**（フェーズ1 進行中）
 
 ---
 
@@ -725,3 +725,805 @@ import jakarta.validation.Valid;
 | 入力値の復元 | `old('title')` | `form_with` が自動 | `{{ form.title }}` が自動 | `th:field` が自動 |
 | エラーの表示 | `@error('title')` | `errors.full_messages_for` | `form.title.errors` | `th:errors="*{title}"` |
 | エラーメッセージの日本語化 | `lang/ja/validation.php` | `config/locales/ja.yml` | `LANGUAGE_CODE = 'ja'` | `messages_ja.properties` + `spring.web.locale` |
+
+### 5. Eloquent基礎 — 2026-12-07 ✅ 完了
+
+**やったこと**
+
+- `entity/Article.java` を新規作成。JPA の `@Entity`（`title`、`body`、`publishedAt`、`createdAt`、`updatedAt`）。テーブルは JPA がエンティティから作る（`spring.jpa.hibernate.ddl-auto=create-drop`）ので、マイグレーションのファイルは無い
+- `repository/ArticleRepository.java` を新規作成。`JpaRepository<Article, Long>` を継承し、公開済みスコープ相当を派生クエリ `findByPublishedAtIsNotNullAndPublishedAtLessThanEqualOrderByPublishedAtDesc(LocalDateTime now)` で定義した。`published_at` が null でなく、現在時刻以下のものを、新しい順に返す。現在時刻は引数で渡す
+- `form/ArticleForm.java` に `publishedAt`（`@DateTimeFormat(pattern = "yyyy-MM-dd'T'HH:mm")`）を追加。title / body / publishedAt だけを受け取る入力用のクラスで、エンティティへは `store` / `update` で必要な項目だけを自分でコピーする（マスアサインメント対策）
+- `SpringbootWslApplication` に `Clock` の Bean を追加。コントローラは `LocalDateTime.now(clock)` で現在時刻を得る。テストでは `@TestConfiguration` + `@Primary` の `fixedClock` に差し替えて時刻を固定する
+- `ArticleController` を JPA ベースに変更し、`index`（公開済みだけ）、`all`（全件）、`create`、`store`、`show`、`edit`、`update`、`destroy` を実装。`/articles/all` は `/articles/{id}` より先にマッピングされる。PUT / DELETE のため `application.properties` に `spring.mvc.hiddenmethod.filter.enabled=true` を追加した
+- `index` に `map`（タイトルの配列化）と `filter`（本文が30文字以上の記事を抽出）の例を、Java の Stream で入れた
+- テンプレート：`index.html` を更新、`all.html`（公開状態のバッジ：公開済み／公開予定／未公開）と `edit.html` を新規作成、`create.html` に公開日時の入力欄（`datetime-local`）を追加、`show.html` に公開日時と削除フォームを追加
+- テストは全20件（`ArticleCrudTest` 6、`ArticleMassAssignmentTest` 5、`PublishedScopeTest` 8、`SpringbootWslApplicationTests` 1）。モジュール5で追加したのは19件で、既存の `SpringbootWslApplicationTests` は、本番の `application.properties` がテストでも効いていることを `Environment` で確認する内容にした
+- `./mvnw clean test` が通ることを確認。ブラウザで、記事の作成→表示、編集（公開日時が欄に入る）→更新、一覧・全件への表示を確認した
+
+**他フレームワークとの違いメモ**
+
+- **Eloquent のモデルに当たるのは、`@Entity` と `JpaRepository` の組み合わせ**。Laravel は `Article::where(...)`、Rails は `Article.where(...)` とモデルのクラスからクエリを書くが、Spring Data JPA では、クエリはモデルではなく**リポジトリのメソッド**に書く。メソッド名（`findBy...OrderBy...Desc`）からクエリが作られる
+- **スコープ**：Laravel は `scopePublished`、Rails は `scope :published`、Django はカスタム `QuerySet`。Spring Data JPA には「スコープ」の仕組みは無く、リポジトリのメソッド（派生クエリ、`@Query`、`Specification`）で表す。現在時刻を引数に取る形にしたので、テストで固定できる
+- **マスアサインメントの保護に当たる機能は無く、入力用のクラス（DTO）にフィールドを持たせるかどうかで決まる**。`ArticleForm` に無い項目（`id`、`createdAt` など）は、リクエストに混ざっても束縛されない。Laravel の `$fillable`、Rails のストロングパラメータ、Django の `Meta.fields` に近い。一方、`@ModelAttribute Article article` のようにエンティティを直接受ける書き方には保護が無い
+- **タイムスタンプは自動で入らない**。Laravel（Eloquent）と Rails は `created_at` / `updated_at` を自動で入れるが、Spring Data JPA は、`@CreatedDate` + `@EnableJpaAuditing`、または `@PrePersist` などを使わない限り入らない。今回はコントローラで設定した
+- **現在時刻の固定は、`Clock` を Bean として注入して差し替える**。Laravel の `Carbon::setTestNow`、Rails の `travel_to` に当たる。コードの側が `LocalDateTime.now(clock)` を使っている必要がある
+- **テーブルの作成は、マイグレーションではなく `ddl-auto`**。今回は H2 のインメモリ DB なので、起動のたびに作り直される。実運用なら Flyway などでマイグレーションを管理する
+- コレクション操作は、Laravel の `map` / `filter`、Rails の `map` / `select`、Django のリスト内包表記に対して、Java では Stream の `map` / `filter` + `collect`
+
+**つまずいた点・注意点**
+
+- **`src/test/resources/application.properties` を作ると、`src/main/resources/application.properties` がテストで読まれなくなる**。同名のファイルがクラスパスで先に見つかるためで、`spring.datasource.url` や `spring.web.locale` が `null` になった。テストは通るが、本番と違う設定で確認していることになる。テスト用の設定を足したいときは、`@SpringBootTest(properties = ...)` や別名のファイルを使う
+- **テスト用の `Clock` の Bean 名が、本番の `clock` と同じだと登録できない**。「A bean with that name has already been defined」で、全テストが失敗した。`spring.main.allow-bean-definition-overriding=true` で上書きを許す方法もあるが、設定を増やしたくないので、Bean 名を `fixedClock` に変えて `@Primary` を付けた
+- **`@Primary` が無いと、コントローラは本番の `clock` を使う**。テストの `fixedClock` が存在しても、時刻が固定されず、通っても意味の薄いテストになる。3つのテストクラスのすべてに `@Primary` を付けた
+- **`datetime-local` の値は `2026-12-06T09:22` のようにタイムゾーンが無く、秒も付かない**。`@DateTimeFormat(pattern = "yyyy-MM-dd'T'HH:mm")` が必要で、`LocalDateTime` もタイムゾーンを持たない（サーバーのローカル時刻として扱う）。編集画面の `th:field` は、同じ形式で欄に値を入れる
+- **`created_at` / `updated_at` を `nullable = false` にして、コントローラで必ず設定する**。テストでエンティティを直接作るときも、手で入れる必要がある
+- **更新で `publishedAt` が空・未送信のときは、元の値を保持する**。そのため、画面から「未公開に戻す」ことはできない
+- `body` の列は `length = 2000` だが、フォームの検証に最大長は無い。2000文字を超えると、保存時にエラーになる可能性がある（未検証）
+- `all.html` のバッジ（公開予定／公開済み）は、`T(java.time.LocalDateTime).now()` でシステムの現在時刻と比べている。注入した `Clock` ではないので、固定した時刻とは一致しない
+- フォームから PUT / DELETE を送るには、`<input type="hidden" name="_method" value="put">` と `spring.mvc.hiddenmethod.filter.enabled=true` が必要
+
+#### 手を動かす課題：Article エンティティとリポジトリ、CRUD、公開スコープ、マスアサインメント対策を実装する
+
+**1. エンティティ（`src/main/java/com/example/springbootwsl/entity/Article.java`）**
+
+```java
+package com.example.springbootwsl.entity;
+
+import java.time.LocalDateTime;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+@Entity
+@Table(name = "articles")
+public class Article {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, length = 100)
+    private String title;
+
+    @Column(nullable = false, length = 2000)
+    private String body;
+
+    @Column(name = "published_at")
+    private LocalDateTime publishedAt;
+
+    @Column(nullable = false)
+    private LocalDateTime createdAt;
+
+    @Column(nullable = false)
+    private LocalDateTime updatedAt;
+
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public String getBody() {
+        return body;
+    }
+
+    public void setBody(String body) {
+        this.body = body;
+    }
+
+    public LocalDateTime getPublishedAt() {
+        return publishedAt;
+    }
+
+    public void setPublishedAt(LocalDateTime publishedAt) {
+        this.publishedAt = publishedAt;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public void setCreatedAt(LocalDateTime createdAt) {
+        this.createdAt = createdAt;
+    }
+
+    public LocalDateTime getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void setUpdatedAt(LocalDateTime updatedAt) {
+        this.updatedAt = updatedAt;
+    }
+}
+```
+
+**2. リポジトリ（`src/main/java/com/example/springbootwsl/repository/ArticleRepository.java`）**
+
+```java
+package com.example.springbootwsl.repository;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import com.example.springbootwsl.entity.Article;
+
+@Repository
+public interface ArticleRepository extends JpaRepository<Article, Long> {
+
+    /**
+     * 公開済みの記事を published_at の新しい順で取得する。
+     *
+     * published_at が null でなく、現在時刻以前のものだけを対象にする。
+     * 現在時刻は呼び出し側から引数で渡す（テストで固定できるように）。
+     */
+    List<Article> findByPublishedAtIsNotNullAndPublishedAtLessThanEqualOrderByPublishedAtDesc(LocalDateTime now);
+}
+```
+
+**3. 入力用のフォーム（`src/main/java/com/example/springbootwsl/form/ArticleForm.java`）**
+
+```java
+package com.example.springbootwsl.form;
+
+import java.time.LocalDateTime;
+
+import org.springframework.format.annotation.DateTimeFormat;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
+/**
+ * 記事の入力用フォーム（DTO）。
+ *
+ * title / body / publishedAt だけを受け取る。
+ * エンティティへは必要な項目だけを自分でコピーする。
+ *
+ * 対応:
+ * - Laravel の $fillable（許可する属性を明示）
+ * - Rails のストロングパラメータ（permit）
+ * - Django の Meta.fields（フォームが扱う属性を限定）
+ * - Next.js の zod スキーマ（スキーマに無いキーは捨てられる）
+ * - Rust の #[laravel::input(fills = Article)]
+ * - Go の入力構造体（ハンドラで受けてエンティティへコピー）
+ *
+ * 注意: リクエストをエンティティへそのまま束縛する書き方
+ * （@ModelAttribute Article article のようにエンティティを直接受ける）
+ * には保護が無い。リクエストに混ざった id や created_at などが
+ * 意図せず上書きされる危険がある。
+ */
+public class ArticleForm {
+
+    @NotBlank(message = "{article.title.required}")
+    @Size(max = 100, message = "{article.title.max}")
+    private String title;
+
+    @NotBlank(message = "{article.body.required}")
+    private String body;
+
+    /**
+     * ブラウザの &lt;input type="datetime-local"&gt; は
+     * 2026-12-06T09:22 のようにタイムゾーンの無い値を送る。
+     * この形式を受け付けられるようにする。
+     */
+    @DateTimeFormat(pattern = "yyyy-MM-dd'T'HH:mm")
+    private LocalDateTime publishedAt;
+
+    public String getTitle() {
+        return title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public String getBody() {
+        return body;
+    }
+
+    public void setBody(String body) {
+        this.body = body;
+    }
+
+    public LocalDateTime getPublishedAt() {
+        return publishedAt;
+    }
+
+    public void setPublishedAt(LocalDateTime publishedAt) {
+        this.publishedAt = publishedAt;
+    }
+}
+```
+
+**4. `Clock` の Bean（`src/main/java/com/example/springbootwsl/SpringbootWslApplication.java`）**
+
+```java
+package com.example.springbootwsl;
+
+import java.time.Clock;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.context.annotation.Bean;
+
+@SpringBootApplication
+public class SpringbootWslApplication {
+
+    @Bean
+    public Clock clock() {
+        return Clock.systemDefaultZone();
+    }
+
+    public static void main(String[] args) {
+        SpringApplication.run(SpringbootWslApplication.class, args);
+    }
+
+}
+```
+
+**5. 設定（`src/main/resources/application.properties` に追記）**
+
+```properties
+spring.mvc.hiddenmethod.filter.enabled=true
+```
+
+**6. コントローラ（`src/main/java/com/example/springbootwsl/controller/ArticleController.java`）**
+
+```java
+package com.example.springbootwsl.controller;
+
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.stream.Collectors;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import com.example.springbootwsl.entity.Article;
+import com.example.springbootwsl.form.ArticleForm;
+import com.example.springbootwsl.repository.ArticleRepository;
+
+import jakarta.validation.Valid;
+
+@Controller
+public class ArticleController {
+
+    private final ArticleRepository articleRepository;
+    private final Clock clock;
+
+    public ArticleController(ArticleRepository articleRepository, Clock clock) {
+        this.articleRepository = articleRepository;
+        this.clock = clock;
+    }
+
+    @GetMapping("/articles")
+    public String index(Model model) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        List<Article> articles = articleRepository
+            .findByPublishedAtIsNotNullAndPublishedAtLessThanEqualOrderByPublishedAtDesc(now);
+
+        List<String> titles = articles.stream()
+            .map(Article::getTitle)
+            .collect(Collectors.toList());
+
+        List<Article> longBodyArticles = articles.stream()
+            .filter(a -> a.getBody() != null && a.getBody().length() >= 30)
+            .collect(Collectors.toList());
+
+        model.addAttribute("articles", articles);
+        model.addAttribute("titles", titles);
+        model.addAttribute("longBodyArticles", longBodyArticles);
+
+        return "articles/index";
+    }
+
+    @GetMapping("/articles/all")
+    public String all(Model model) {
+        List<Article> articles = articleRepository.findAll();
+        model.addAttribute("articles", articles);
+        return "articles/all";
+    }
+
+    @GetMapping("/articles/create")
+    public String create(Model model) {
+        model.addAttribute("articleForm", new ArticleForm());
+        return "articles/create";
+    }
+
+    @PostMapping("/articles")
+    public String store(
+            @Valid @ModelAttribute("articleForm") ArticleForm form,
+            BindingResult bindingResult,
+            RedirectAttributes redirectAttributes) {
+        if (bindingResult.hasErrors()) {
+            return "articles/create";
+        }
+
+        Article article = new Article();
+        article.setTitle(form.getTitle());
+        article.setBody(form.getBody());
+        article.setPublishedAt(form.getPublishedAt());
+
+        LocalDateTime now = LocalDateTime.now(clock);
+        article.setCreatedAt(now);
+        article.setUpdatedAt(now);
+
+        articleRepository.save(article);
+
+        redirectAttributes.addFlashAttribute("status", "記事を保存しました");
+        return "redirect:/articles/" + article.getId();
+    }
+
+    @GetMapping("/articles/{id}")
+    public String show(@PathVariable Long id, Model model) {
+        Article article = articleRepository.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "記事が見つかりません"));
+        model.addAttribute("article", article);
+        return "articles/show";
+    }
+
+    @GetMapping("/articles/{id}/edit")
+    public String edit(@PathVariable Long id, Model model) {
+        Article article = articleRepository.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "記事が見つかりません"));
+
+        ArticleForm form = new ArticleForm();
+        form.setTitle(article.getTitle());
+        form.setBody(article.getBody());
+        if (article.getPublishedAt() != null) {
+            form.setPublishedAt(article.getPublishedAt());
+        }
+
+        model.addAttribute("article", article);
+        model.addAttribute("articleForm", form);
+        return "articles/edit";
+    }
+
+    @PutMapping("/articles/{id}")
+    public String update(
+            @PathVariable Long id,
+            @Valid @ModelAttribute("articleForm") ArticleForm form,
+            BindingResult bindingResult,
+            Model model,
+            RedirectAttributes redirectAttributes) {
+        Article article = articleRepository.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "記事が見つかりません"));
+
+        if (bindingResult.hasErrors()) {
+            model.addAttribute("article", article);
+            return "articles/edit";
+        }
+
+        article.setTitle(form.getTitle());
+        article.setBody(form.getBody());
+        if (form.getPublishedAt() != null) {
+            article.setPublishedAt(form.getPublishedAt());
+        }
+        article.setUpdatedAt(LocalDateTime.now(clock));
+
+        articleRepository.save(article);
+
+        redirectAttributes.addFlashAttribute("status", "記事を更新しました");
+        return "redirect:/articles/" + article.getId();
+    }
+
+    @DeleteMapping("/articles/{id}")
+    public String destroy(@PathVariable Long id, RedirectAttributes redirectAttributes) {
+        Article article = articleRepository.findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "記事が見つかりません"));
+
+        articleRepository.delete(article);
+
+        redirectAttributes.addFlashAttribute("status", "記事を削除しました");
+        return "redirect:/articles";
+    }
+}
+```
+
+**7. テンプレート（`src/main/resources/templates/articles/`）**
+
+`index.html`（`map` / `filter` の例）
+
+```html
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head></head>
+<body>
+  <div th:replace="~{layout :: layout('記事一覧', ~{::content})}">
+    <content th:fragment="content">
+      <h1>記事一覧（公開済みのみ）</h1>
+      <p>
+        <a th:href="@{/articles/create}">新規作成</a> /
+        <a th:href="@{/articles/all}">管理用（すべて）</a>
+      </p>
+
+      <p th:if="${#lists.isEmpty(articles)}">公開済みの記事なし</p>
+
+      <ul th:if="${not #lists.isEmpty(articles)}">
+        <li th:each="article : ${articles}">
+          <a th:href="@{/articles/{id}(id=${article.id})}" th:text="${article.title}">記事タイトル</a>
+          <small th:if="${article.publishedAt != null}"
+                 th:text="'（' + ${#temporals.format(article.publishedAt, 'yyyy-MM-dd HH:mm')} + ' 公開）'">
+            （2026-12-06 09:22 公開）
+          </small>
+        </li>
+      </ul>
+
+      <section class="collection-demo" th:if="${not #lists.isEmpty(articles)}">
+        <h2>コレクション操作の例</h2>
+
+        <h3>map：公開済み記事のタイトル一覧を配列にする</h3>
+        <ul>
+          <li th:each="title : ${titles}" th:text="${title}">タイトル</li>
+        </ul>
+
+        <h3>filter：本文が30文字以上の記事だけを取り出す</h3>
+        <p>
+          <span th:text="${#lists.size(longBodyArticles)}">0</span> 件 /
+          全 <span th:text="${#lists.size(articles)}">0</span> 件
+        </p>
+        <ul th:if="${not #lists.isEmpty(longBodyArticles)}">
+          <li th:each="a : ${longBodyArticles}">
+            <span th:text="${a.title}">タイトル</span>
+            （<span th:text="${#strings.length(a.body)}">0</span> 文字）
+          </li>
+        </ul>
+      </section>
+    </content>
+  </div>
+</body>
+</html>
+```
+
+`all.html`（公開状態のバッジ）
+
+```html
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head></head>
+<body>
+  <div th:replace="~{layout :: layout('記事管理（すべて）', ~{::content})}">
+    <content th:fragment="content">
+      <h1>記事管理（公開済み・未来公開・未公開をすべて表示）</h1>
+      <p>
+        <a th:href="@{/articles}">公開済みのみの一覧へ</a> /
+        <a th:href="@{/articles/create}">新規作成</a>
+      </p>
+
+      <p th:if="${#lists.isEmpty(articles)}">記事なし</p>
+
+      <table th:if="${not #lists.isEmpty(articles)}" class="article-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>タイトル</th>
+            <th>公開日時</th>
+            <th>状態</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="article : ${articles}">
+            <td th:text="${article.id}">1</td>
+            <td>
+              <a th:href="@{/articles/{id}(id=${article.id})}" th:text="${article.title}">タイトル</a>
+            </td>
+            <td>
+              <span th:if="${article.publishedAt != null}"
+                    th:text="${#temporals.format(article.publishedAt, 'yyyy-MM-dd HH:mm')}">2026-12-06 09:22</span>
+              <span th:if="${article.publishedAt == null}">—</span>
+            </td>
+            <td>
+              <span th:if="${article.publishedAt == null}" class="badge badge-draft">未公開</span>
+              <span th:if="${article.publishedAt != null and article.publishedAt.isAfter(T(java.time.LocalDateTime).now())}" class="badge badge-scheduled">公開予定</span>
+              <span th:if="${article.publishedAt != null and !article.publishedAt.isAfter(T(java.time.LocalDateTime).now())}" class="badge badge-published">公開済み</span>
+            </td>
+            <td>
+              <a th:href="@{/articles/{id}/edit(id=${article.id})}">編集</a>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </content>
+  </div>
+</body>
+</html>
+```
+
+`edit.html`
+
+```html
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head></head>
+<body>
+  <div th:replace="~{layout :: layout('記事編集', ~{::content})}">
+    <content th:fragment="content">
+      <h1>記事編集</h1>
+
+      <div th:object="${articleForm}">
+        <div th:if="${#fields.hasAnyErrors()}" class="alert-error">
+          <p th:text="'入力内容に ' + ${#fields.allErrors().size()} + ' 件のエラーがあります。'">入力内容に 2 件のエラーがあります。</p>
+          <ul>
+            <li th:each="err : ${#fields.allErrors()}" th:text="${err}">エラーメッセージ</li>
+          </ul>
+        </div>
+      </div>
+
+      <form method="post" th:action="@{/articles/{id}(id=${article.id})}" th:object="${articleForm}">
+        <input type="hidden" name="_method" value="put" />
+
+        <div class="field">
+          <label for="title">タイトル</label>
+          <input type="text" id="title" th:field="*{title}" th:classappend="${#fields.hasErrors('title')} ? 'is-invalid'">
+          <p class="error-message" th:errors="*{title}">タイトルは必須です</p>
+        </div>
+
+        <div class="field">
+          <label for="body">本文</label>
+          <textarea id="body" rows="6" th:field="*{body}" th:classappend="${#fields.hasErrors('body')} ? 'is-invalid'"></textarea>
+          <p class="error-message" th:errors="*{body}">本文は必須です</p>
+        </div>
+
+        <div class="field">
+          <label for="published_at">公開日時（空欄なら未公開）</label>
+          <input type="datetime-local" id="published_at" th:field="*{publishedAt}"
+                 th:classappend="${#fields.hasErrors('publishedAt')} ? 'is-invalid'">
+          <p class="error-message" th:errors="*{publishedAt}">公開日時の形式が正しくありません</p>
+        </div>
+
+        <button type="submit">更新する</button>
+      </form>
+
+      <p>
+        <a th:href="@{/articles/{id}(id=${article.id})}">詳細へ戻る</a> /
+        <a th:href="@{/articles}">一覧へ戻る</a>
+      </p>
+    </content>
+  </div>
+</body>
+</html>
+```
+
+`create.html` には、公開日時の入力欄を追加する。
+
+```html
+        <div class="field">
+          <label for="published_at">公開日時（空欄なら未公開）</label>
+          <input type="datetime-local" id="published_at" th:field="*{publishedAt}"
+                 th:classappend="${#fields.hasErrors('publishedAt')} ? 'is-invalid'">
+          <p class="error-message" th:errors="*{publishedAt}">公開日時の形式が正しくありません</p>
+        </div>
+```
+
+`show.html`（公開日時と削除フォーム）
+
+```html
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head></head>
+<body>
+  <div th:replace="~{layout :: layout(${article.title}, ~{::content})}">
+    <content th:fragment="content">
+      <p th:if="${status}" class="alert-success" th:text="${status}">記事を保存しました</p>
+
+      <div th:replace="~{fragments/card :: card(${article.title}, ${article.body})}"></div>
+
+      <p>
+        公開日時:
+        <span th:if="${article.publishedAt != null}"
+              th:text="${#temporals.format(article.publishedAt, 'yyyy-MM-dd HH:mm')}">2026-12-06 09:22</span>
+        <span th:if="${article.publishedAt == null}">未公開</span>
+      </p>
+
+      <p>
+        <a th:href="@{/articles/{id}/edit(id=${article.id})}">編集する</a> /
+        <a th:href="@{/articles}">一覧へ戻る</a>
+      </p>
+
+      <form th:action="@{/articles/{id}(id=${article.id})}" method="post"
+            onsubmit="return confirm('本当に削除しますか？');">
+        <input type="hidden" name="_method" value="delete" />
+        <button type="submit" class="button-danger">削除する</button>
+      </form>
+    </content>
+  </div>
+</body>
+</html>
+```
+
+**8. テスト（`src/test/java/com/example/springbootwsl/` の主要な部分）**
+
+時刻を固定する設定（`PublishedScopeTest` の `FixedClockConfig`）と、公開スコープの境界値、マスアサインメント、`datetime-local`、更新で `publishedAt` を保持する確認、画面経由の作成・表示。
+
+```java
+    @TestConfiguration
+    static class FixedClockConfig {
+        @Bean
+        @Primary
+        public Clock fixedClock() {
+            return Clock.fixed(Instant.parse("2026-12-07T10:00:00Z"), ZoneId.of("UTC"));
+        }
+    }
+
+    @Test
+    void scope_includes_an_article_published_at_the_current_time() {
+        createArticle("ちょうど現在時刻", LocalDateTime.of(2026, 12, 7, 10, 0));
+
+        List<Article> result = articleRepository
+            .findByPublishedAtIsNotNullAndPublishedAtLessThanEqualOrderByPublishedAtDesc(
+                LocalDateTime.of(2026, 12, 7, 10, 0));
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).getTitle()).isEqualTo("ちょうど現在時刻");
+    }
+
+    @Test
+    void scope_excludes_an_article_published_one_second_in_the_future() {
+        createArticle("1秒後の公開", LocalDateTime.of(2026, 12, 7, 10, 0, 1));
+
+        List<Article> result = articleRepository
+            .findByPublishedAtIsNotNullAndPublishedAtLessThanEqualOrderByPublishedAtDesc(
+                LocalDateTime.of(2026, 12, 7, 10, 0, 0));
+
+        assertThat(result).isEmpty();
+    }
+
+    @Test
+    void create_ignores_attributes_that_are_not_fillable() throws Exception {
+        mockMvc.perform(post("/articles")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("title", "マスアサインメント")
+                .param("body", "本文")
+                .param("id", "9999")
+                .param("createdAt", "2000-01-01T00:00"))
+            .andExpect(status().isFound());
+
+        Article saved = articleRepository.findAll().get(0);
+        assertThat(saved.getId()).isNotEqualTo(9999L);
+        assertThat(saved.getCreatedAt()).isNotEqualTo(LocalDateTime.of(2000, 1, 1, 0, 0));
+        assertThat(saved.getTitle()).isEqualTo("マスアサインメント");
+    }
+
+    @Test
+    void request_with_a_not_fillable_key_does_not_store_it() throws Exception {
+        mockMvc.perform(post("/articles")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("title", "外部キー付き")
+                .param("body", "本文")
+                .param("id", "9999"))
+            .andExpect(status().isFound());
+
+        Article saved = articleRepository.findAll().get(0);
+        assertThat(saved.getId()).isNotEqualTo(9999L);
+    }
+
+    @Test
+    void datetime_local_format_is_accepted_by_the_form() throws Exception {
+        mockMvc.perform(post("/articles")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("title", "datetime-local形式")
+                .param("body", "2026-12-06T09:22 の形式で送る")
+                .param("publishedAt", "2026-12-06T09:22"))
+            .andExpect(status().isFound());
+
+        Article saved = articleRepository.findAll().get(0);
+        assertThat(saved.getPublishedAt()).isEqualTo(LocalDateTime.of(2026, 12, 6, 9, 22));
+    }
+
+    @Test
+    void editing_preserves_published_at_when_not_sent() throws Exception {
+        Article article = new Article();
+        article.setTitle("元のタイトル");
+        article.setBody("本文");
+        article.setPublishedAt(LocalDateTime.of(2026, 12, 6, 10, 0));
+        article.setCreatedAt(LocalDateTime.of(2026, 12, 6, 9, 0));
+        article.setUpdatedAt(LocalDateTime.of(2026, 12, 6, 9, 0));
+        articleRepository.save(article);
+
+        mockMvc.perform(put("/articles/" + article.getId())
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("title", "更新後タイトル")
+                .param("body", "更新後本文"))
+            .andExpect(status().isFound());
+
+        Article updated = articleRepository.findById(article.getId()).orElseThrow();
+        assertThat(updated.getTitle()).isEqualTo("更新後タイトル");
+        assertThat(updated.getPublishedAt()).isEqualTo(LocalDateTime.of(2026, 12, 6, 10, 0));
+    }
+
+    @Test
+    void article_created_via_form_can_be_viewed_on_show_index_and_all_pages() throws Exception {
+        mockMvc.perform(post("/articles")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("title", "画面経由作成")
+                .param("body", "本文は30文字以上にしてfilterの確認も兼ねるよ")
+                .param("publishedAt", "2026-12-06T10:00"))
+            .andExpect(status().isFound());
+
+        Article saved = articleRepository.findAll().get(0);
+
+        mockMvc.perform(get("/articles/" + saved.getId()))
+            .andExpect(status().isOk())
+            .andExpect(view().name("articles/show"))
+            .andExpect(result -> {
+                String html = result.getResponse().getContentAsString();
+                assertThat(html).contains("画面経由作成");
+                assertThat(html).contains("2026-12-06 10:00");
+            });
+
+        mockMvc.perform(get("/articles"))
+            .andExpect(status().isOk())
+            .andExpect(result -> {
+                String html = result.getResponse().getContentAsString();
+                assertThat(html).contains("画面経由作成");
+                assertThat(html).contains("2026-12-06 10:00");
+            });
+
+        mockMvc.perform(get("/articles/all"))
+            .andExpect(status().isOk())
+            .andExpect(result -> {
+                String html = result.getResponse().getContentAsString();
+                assertThat(html).contains("画面経由作成");
+                assertThat(html).contains("2026-12-06 10:00");
+            });
+    }
+```
+
+**9. 動作確認**
+
+```bash
+./mvnw clean test
+./mvnw spring-boot:run
+```
+
+- `http://localhost:8080/articles/create` → タイトル・本文・公開日時（過去）を入れて保存 → 記事の画面が表示される
+- `http://localhost:8080/articles` → 公開済みの記事が出る（`map` / `filter` の例も表示される）
+- `http://localhost:8080/articles/all` → 全件が出て、状態のバッジが付く
+- `http://localhost:8080/articles/1/edit` → 公開日時が欄に入っている。タイトルを変えて更新 → 反映され、バッジが「公開済み」のまま
+
+#### Spring Boot と他フレームワークの対応表（Eloquent基礎）
+
+| 項目 | Laravel | Rails | Django | Spring Boot |
+|------|---------|-------|--------|-------------|
+| モデルの定義 | `class Article extends Model` | `class Article < ApplicationRecord` | `class Article(models.Model)` | `@Entity class Article` |
+| テーブルの作成 | マイグレーション | マイグレーション | マイグレーション | `ddl-auto`（JPA がエンティティから作成） |
+| マスアサインメントの保護 | `$fillable` | ストロングパラメータ（`permit`） | `ModelForm` の `Meta.fields` | DTO（`ArticleForm`）に持たせたフィールドだけ |
+| 保護が無い書き方 | `Article::create($request->all())` | `Article.new(params)`（例外になる） | `Article.objects.create(**kwargs)` | `@ModelAttribute Article article`（エンティティを直接受ける） |
+| 公開済みスコープ | `scopePublished` | `scope :published` | カスタム `QuerySet` の `published()` | リポジトリの派生クエリ（`findBy...(now)`） |
+| 公開済みの取得 | `Article::published()->get()` | `Article.published` | `Article.objects.published()` | `articleRepository.findBy...(now)` |
+| 並び替え | `orderByDesc('published_at')` | `order(published_at: :desc)` | `order_by('-published_at')` | メソッド名の `OrderByPublishedAtDesc` |
+| 作成 | `Article::create([...])` | `Article.create!(...)` | `Article.objects.create(...)` | `articleRepository.save(article)` |
+| 更新 | `$article->update([...])` | `article.update(...)` | `form.save()` | setter + `articleRepository.save(article)` |
+| 削除 | `$article->delete()` | `article.destroy` | `article.delete()` | `articleRepository.delete(article)` |
+| `created_at` / `updated_at` | 自動 | 自動 | `auto_now_add` / `auto_now` | 自動ではない（`@CreatedDate` + `@EnableJpaAuditing` で自動化できる。今回はコントローラで設定） |
+| 現在時刻の固定（テスト） | `Carbon::setTestNow` | `travel_to` | `timezone.now` の差し替え | `Clock` の Bean を差し替え |
+| コレクション操作 | `map` / `filter` | `map` / `select` | リスト内包表記 | Stream の `map` / `filter` |

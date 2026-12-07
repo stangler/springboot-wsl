@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ja" xmlns:th="http://www.thymeleaf.org">
+<head></head>
+<body>
+  <div th:replace="~{layout :: layout('記事管理（すべて）', ~{::content})}">
+    <content th:fragment="content">
+      <h1>記事管理（公開済み・未来公開・未公開をすべて表示）</h1>
+      <p>
+        <a th:href="@{/articles}">公開済みのみの一覧へ</a> /
+        <a th:href="@{/articles/create}">新規作成</a>
+      </p>
+
+      <p th:if="${#lists.isEmpty(articles)}">記事なし</p>
+
+      <table th:if="${not #lists.isEmpty(articles)}" class="article-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>タイトル</th>
+            <th>公開日時</th>
+            <th>状態</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="article : ${articles}">
+            <td th:text="${article.id}">1</td>
+            <td>
+              <a th:href="@{/articles/{id}(id=${article.id})}" th:text="${article.title}">タイトル</a>
+            </td>
+            <td>
+              <span th:if="${article.publishedAt != null}"
+                    th:text="${#temporals.format(article.publishedAt, 'yyyy-MM-dd HH:mm')}">2026-12-06 09:22</span>
+              <span th:if="${article.publishedAt == null}">—</span>
+            </td>
+            <td>
+              <span th:if="${article.publishedAt == null}" class="badge badge-draft">未公開</span>
+              <span th:if="${article.publishedAt != null and article.publishedAt.isAfter(T(java.time.LocalDateTime).now())}" class="badge badge-scheduled">公開予定</span>
+              <span th:if="${article.publishedAt != null and !article.publishedAt.isAfter(T(java.time.LocalDateTime).now())}" class="badge badge-published">公開済み</span>
+            </td>
+            <td>
+              <a th:href="@{/articles/{id}/edit(id=${article.id})}">編集</a>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </content>
+  </div>
+</body>
+</html>

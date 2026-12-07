@@ -4,13 +4,44 @@
 <body>
   <div th:replace="~{layout :: layout('記事一覧', ~{::content})}">
     <content th:fragment="content">
-      <h1>記事一覧</h1>
+      <h1>記事一覧（公開済みのみ）</h1>
+      <p>
+        <a th:href="@{/articles/create}">新規作成</a> /
+        <a th:href="@{/articles/all}">管理用（すべて）</a>
+      </p>
+
+      <p th:if="${#lists.isEmpty(articles)}">公開済みの記事なし</p>
+
       <ul th:if="${not #lists.isEmpty(articles)}">
         <li th:each="article : ${articles}">
           <a th:href="@{/articles/{id}(id=${article.id})}" th:text="${article.title}">記事タイトル</a>
+          <small th:if="${article.publishedAt != null}"
+                 th:text="'（' + ${#temporals.format(article.publishedAt, 'yyyy-MM-dd HH:mm')} + ' 公開）'">
+            （2026-12-06 09:22 公開）
+          </small>
         </li>
       </ul>
-      <p th:if="${#lists.isEmpty(articles)}">記事なし</p>
+
+      <section class="collection-demo" th:if="${not #lists.isEmpty(articles)}">
+        <h2>コレクション操作の例</h2>
+
+        <h3>map：公開済み記事のタイトル一覧を配列にする</h3>
+        <ul>
+          <li th:each="title : ${titles}" th:text="${title}">タイトル</li>
+        </ul>
+
+        <h3>filter：本文が30文字以上の記事だけを取り出す</h3>
+        <p>
+          <span th:text="${#lists.size(longBodyArticles)}">0</span> 件 /
+          全 <span th:text="${#lists.size(articles)}">0</span> 件
+        </p>
+        <ul th:if="${not #lists.isEmpty(longBodyArticles)}">
+          <li th:each="a : ${longBodyArticles}">
+            <span th:text="${a.title}">タイトル</span>
+            （<span th:text="${#strings.length(a.body)}">0</span> 文字）
+          </li>
+        </ul>
+      </section>
     </content>
   </div>
 </body>

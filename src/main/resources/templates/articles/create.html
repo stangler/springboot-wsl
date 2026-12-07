@@ -28,6 +28,13 @@
           <p class="error-message" th:errors="*{body}">本文は必須です</p>
         </div>
 
+        <div class="field">
+          <label for="published_at">公開日時（空欄なら未公開）</label>
+          <input type="datetime-local" id="published_at" th:field="*{publishedAt}"
+                 th:classappend="${#fields.hasErrors('publishedAt')} ? 'is-invalid'">
+          <p class="error-message" th:errors="*{publishedAt}">公開日時の形式が正しくありません</p>
+        </div>
+
         <button type="submit">保存する</button>
       </form>
 

@@ -4,8 +4,27 @@
 <body>
   <div th:replace="~{layout :: layout(${article.title}, ~{::content})}">
     <content th:fragment="content">
+      <p th:if="${status}" class="alert-success" th:text="${status}">記事を保存しました</p>
+
       <div th:replace="~{fragments/card :: card(${article.title}, ${article.body})}"></div>
-      <p><a th:href="@{/articles}">一覧へ戻る</a></p>
+
+      <p>
+        公開日時:
+        <span th:if="${article.publishedAt != null}"
+              th:text="${#temporals.format(article.publishedAt, 'yyyy-MM-dd HH:mm')}">2026-12-06 09:22</span>
+        <span th:if="${article.publishedAt == null}">未公開</span>
+      </p>
+
+      <p>
+        <a th:href="@{/articles/{id}/edit(id=${article.id})}">編集する</a> /
+        <a th:href="@{/articles}">一覧へ戻る</a>
+      </p>
+
+      <form th:action="@{/articles/{id}(id=${article.id})}" method="post"
+            onsubmit="return confirm('本当に削除しますか？');">
+        <input type="hidden" name="_method" value="delete" />
+        <button type="submit" class="button-danger">削除する</button>
+      </form>
     </content>
   </div>
 </body>
