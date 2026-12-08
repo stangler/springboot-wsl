@@ -7,6 +7,52 @@ Spring Boot 学び直し用のリポジトリです。WSL 上の環境構築手�
 
 ---
 
+## セットアップ手順（モジュール1の詳細記録）
+
+### 1. 前提
+
+- WSL2（Ubuntu）がセットアップ済みであること
+- mise と curl、tar が使えること
+
+### 2. Java（mise 経由）
+
+```bash
+mise use java@temurin-25
+java --version
+```
+
+`mise use java@temurin-25`（@区切り）が正しい書式。
+
+### 3. プロジェクトの作成（Spring Initializr）
+
+```bash
+cd ~/projects
+curl https://start.spring.io/starter.tgz \
+  -d type=maven-project \
+  -d language=java \
+  -d javaVersion=25 \
+  -d groupId=com.example \
+  -d artifactId=springboot-wsl \
+  -d name=springboot-wsl \
+  -d packageName=com.example.springbootwsl \
+  -d dependencies=web,thymeleaf,data-jpa,h2 \
+  -d baseDir=springboot-wsl \
+  | tar -xzvf -
+cd springboot-wsl
+```
+
+`baseDir` を指定すると、展開時にディレクトリが作られるため、事前の `mkdir` は不要。
+
+### 4. 開発サーバーの起動
+
+```bash
+./mvnw spring-boot:run
+```
+
+起動ログに `Started ...Application` と出れば成功です。Spring Boot にはウェルカムページが無く、`/` は 404 の Whitelabel Error Page になります。
+
+---
+
 ## 学習メモ
 
 モジュールごとに「やったこと」「他フレームワークとの違い」「つまずいた点」を残します。新しいモジュールが終わるたびに、下に追記していきます。
